@@ -5,10 +5,48 @@ struct ConversationStageView: View {
     @Bindable var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
 
+    @State private var isPinnedToBottom: Bool = true
+    @State private var scrollViewportHeight: CGFloat = 0
+    @State private var bottomMarkerMaxY: CGFloat = 0
+    @State private var hoveredThinkingMessageID: UUID?
+
     private var palette: ClaudePalette { .forScheme(colorScheme) }
 
     private var activeMessages: [ChatMessage] {
         model.activeSession?.messages ?? []
+    }
+
+    private struct AutoScrollTrigger: Equatable {
+        let sessionID: UUID?
+        let messageCount: Int
+        let lastThinkingBucket: Int
+        let lastThinkingExpanded: Bool
+        let lastToolCount: Int
+        let lastToolStreamedLines: Int
+        let lastToolExpandedMask: Int
+        let lastTextBucket: Int
+        let isThinkingActive: Bool
+        let isStreaming: Bool
+    }
+
+    private var autoScrollTrigger: AutoScrollTrigger {
+        let last = activeMessages.last
+        let toolLines = last?.toolCalls.reduce(0) { $0 + $1.streamedLineCount } ?? 0
+        let expandedMask = last?.toolCalls.enumerated().reduce(0) { acc, pair in
+            acc | ((pair.element.isExpanded ? 1 : 0) << min(pair.offset, 30))
+        } ?? 0
+        return AutoScrollTrigger(
+            sessionID: model.activeSessionID,
+            messageCount: activeMessages.count,
+            lastThinkingBucket: (last?.thinkingText.count ?? 0) / 10,
+            lastThinkingExpanded: last?.isThinkingExpanded ?? false,
+            lastToolCount: last?.toolCalls.count ?? 0,
+            lastToolStreamedLines: toolLines,
+            lastToolExpandedMask: expandedMask,
+            lastTextBucket: (last?.textContent.count ?? 0) / 6,
+            isThinkingActive: last?.isThinkingActive ?? false,
+            isStreaming: last?.isStreaming ?? false
+        )
     }
 
     var body: some View {
@@ -66,7 +104,7 @@ struct ConversationStageView: View {
         return "\(greeting), \(model.currentUserDisplayName)"
     }
 
-    // MARK: - Active Conversation Stream
+    // MARK: - Active Conversation Stream with Reliable Bottom Auto-Follow
 
     private var activeConversationStage: some View {
         VStack(spacing: 0) {
@@ -75,35 +113,90 @@ struct ConversationStageView: View {
             }
 
             ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 26) {
-                        ForEach(activeMessages) { message in
-                            messageRow(message)
-                                .id(message.id)
-                        }
+                ZStack(alignment: .bottom) {
+                    ScrollView {
+                        // VStack (rather than LazyVStack) gives deterministic height measurement on macOS
+                        // so proxy.scrollTo("conversation-bottom", anchor: .bottom) always lands accurately.
+                        VStack(alignment: .leading, spacing: 26) {
+                            ForEach(activeMessages) { message in
+                                messageRow(message)
+                                    .id(message.id)
+                            }
 
-                        Color.clear
-                            .frame(height: 24)
-                            .id("conversation-bottom")
+                            Color.clear
+                                .frame(height: 16)
+                                .id("conversation-bottom")
+                                .background(
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: BottomMarkerMaxYKey.self,
+                                            value: geo.frame(in: .named("conversation-scroll")).maxY
+                                        )
+                                    }
+                                )
+                        }
+                        .padding(.horizontal, 28)
+                        .padding(.top, 22)
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: 780)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, 28)
-                    .padding(.top, 22)
-                    .frame(maxWidth: 780)
-                    .frame(maxWidth: .infinity)
-                }
-                .onChange(of: activeMessages.count) { _, _ in
-                    withAnimation(.easeOut(duration: 0.25)) {
-                        proxy.scrollTo("conversation-bottom", anchor: .bottom)
+                    .coordinateSpace(name: "conversation-scroll")
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.preference(
+                                key: ViewportHeightKey.self,
+                                value: geo.size.height
+                            )
+                        }
+                    )
+                    .onPreferenceChange(ViewportHeightKey.self) { height in
+                        scrollViewportHeight = height
+                        updatePinnedStatus()
                     }
-                }
-                .onChange(of: activeMessages.last?.toolCalls.count) { _, _ in
-                    withAnimation(.easeOut(duration: 0.22)) {
-                        proxy.scrollTo("conversation-bottom", anchor: .bottom)
+                    .onPreferenceChange(BottomMarkerMaxYKey.self) { maxY in
+                        bottomMarkerMaxY = maxY
+                        updatePinnedStatus()
                     }
-                }
-                .onChange(of: activeMessages.last?.textContent.count) { _, newCount in
-                    if let c = newCount, c % 36 == 0 {
-                        proxy.scrollTo("conversation-bottom", anchor: .bottom)
+                    .onAppear {
+                        isPinnedToBottom = true
+                        scrollToBottom(proxy: proxy, animated: false)
+                    }
+                    .onChange(of: model.activeSessionID) { _, _ in
+                        isPinnedToBottom = true
+                        scrollToBottom(proxy: proxy, animated: false)
+                    }
+                    .onChange(of: activeMessages.count) { _, _ in
+                        isPinnedToBottom = true
+                        scrollToBottom(proxy: proxy, animated: true)
+                    }
+                    .onChange(of: autoScrollTrigger) { _, _ in
+                        guard isPinnedToBottom else { return }
+                        scrollToBottom(proxy: proxy, animated: true)
+                    }
+
+                    // Subtle floating "scroll to latest" button when the user scrolled up manually
+                    if !isPinnedToBottom {
+                        Button {
+                            isPinnedToBottom = true
+                            scrollToBottom(proxy: proxy, animated: true)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("最新消息")
+                                    .font(ClaudeFonts.sans(11.5, weight: .medium))
+                            }
+                            .foregroundStyle(palette.bodyStrong)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(palette.composerBg, in: Capsule())
+                            .overlay(Capsule().stroke(palette.hairline, lineWidth: 1))
+                            .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 12)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
             }
@@ -124,6 +217,35 @@ struct ConversationStageView: View {
                     endPoint: .bottom
                 )
             )
+        }
+    }
+
+    private func updatePinnedStatus() {
+        guard scrollViewportHeight > 0, bottomMarkerMaxY > 0 else { return }
+        let distanceFromBottom = bottomMarkerMaxY - scrollViewportHeight
+        if distanceFromBottom <= 96 {
+            if !isPinnedToBottom {
+                isPinnedToBottom = true
+            }
+        } else if distanceFromBottom > 180 {
+            if isPinnedToBottom && !model.isGenerating {
+                isPinnedToBottom = false
+            } else if distanceFromBottom > 340 {
+                // User deliberately scrolled far up while streaming; respect manual reading position
+                isPinnedToBottom = false
+            }
+        }
+    }
+
+    private func scrollToBottom(proxy: ScrollViewProxy, animated: Bool) {
+        DispatchQueue.main.async {
+            if animated {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    proxy.scrollTo("conversation-bottom", anchor: .bottom)
+                }
+            } else {
+                proxy.scrollTo("conversation-bottom", anchor: .bottom)
+            }
         }
     }
 
@@ -224,10 +346,12 @@ struct ConversationStageView: View {
 
     private func assistantMessageBlock(_ message: ChatMessage) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            // 1. Official Claude Thinking Button (8-frame stop-motion sprite + shimmer "Thinking" text + hover chevron)
             if !message.thinkingText.isEmpty || message.isThinkingActive {
                 thinkingAccordion(message)
             }
 
+            // 2. Real Code & Git Tool Call Cards
             if !message.toolCalls.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(message.toolCalls) { tool in
@@ -244,89 +368,117 @@ struct ConversationStageView: View {
                 }
             }
 
+            // 3. Editorial Markdown Prose
             if !message.textContent.isEmpty {
                 EditorialMarkdownView(markdown: message.textContent, fontStyle: model.chatFontStyle)
             }
 
-            // Footer Row (Official Claude SVG Mark; morphs organically ONLY while thinking/streaming)
-            HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    ClaudeStarburstView(size: 18, color: palette.primary, isAnimating: message.isStreaming)
-                    if message.isStreaming {
-                        Text(liveStatusCaption)
-                            .font(ClaudeFonts.sans(12))
-                            .foregroundStyle(palette.muted)
-                    } else {
-                        Text(message.modelLabel)
-                            .font(ClaudeFonts.sans(11.5))
-                            .foregroundStyle(palette.mutedSoft)
-                    }
-                }
+            // 4. Footer Row:
+            //    - During non-thinking active streaming: official 15-frame petal-burst Claude sprite + shimmer status
+            //    - Once finished: static official claude.svg mark + model label + action icons
+            if !(message.isStreaming && message.isThinkingActive) {
+                HStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        ClaudeStarburstView(
+                            size: message.isStreaming ? 20 : 17,
+                            color: palette.primary,
+                            isAnimating: message.isStreaming,
+                            animationKind: .fifteenFrame
+                        )
 
-                Spacer()
-
-                if !message.isStreaming {
-                    HStack(spacing: 4) {
-                        messageActionButton(icon: "doc.on.doc", help: "Copy response") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(message.textContent, forType: .string)
-                        }
-                        messageActionButton(icon: "arrow.clockwise", help: "Analyze again") {
-                            model.regenerateLastMessage()
-                        }
-                        messageActionButton(
-                            icon: message.feedback == .thumbsUp ? "hand.thumbsup.fill" : "hand.thumbsup",
-                            isActive: message.feedback == .thumbsUp,
-                            help: "Helpful"
-                        ) {
-                            setFeedback(messageID: message.id, feedback: .thumbsUp)
-                        }
-                        messageActionButton(
-                            icon: message.feedback == .thumbsDown ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                            isActive: message.feedback == .thumbsDown,
-                            help: "Not helpful"
-                        ) {
-                            setFeedback(messageID: message.id, feedback: .thumbsDown)
+                        if message.isStreaming {
+                            ClaudeShimmerText(text: liveStatusCaption, fontSize: 13.5)
+                        } else {
+                            Text(message.modelLabel)
+                                .font(ClaudeFonts.sans(11.5))
+                                .foregroundStyle(palette.mutedSoft)
                         }
                     }
+
+                    Spacer()
+
+                    if !message.isStreaming {
+                        HStack(spacing: 4) {
+                            messageActionButton(icon: "doc.on.doc", help: "复制回复") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(message.textContent, forType: .string)
+                            }
+                            messageActionButton(icon: "arrow.clockwise", help: "重新分析") {
+                                model.regenerateLastMessage()
+                            }
+                            messageActionButton(
+                                icon: message.feedback == .thumbsUp ? "hand.thumbsup.fill" : "hand.thumbsup",
+                                isActive: message.feedback == .thumbsUp,
+                                help: "有帮助"
+                            ) {
+                                setFeedback(messageID: message.id, feedback: .thumbsUp)
+                            }
+                            messageActionButton(
+                                icon: message.feedback == .thumbsDown ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                                isActive: message.feedback == .thumbsDown,
+                                help: "无帮助"
+                            ) {
+                                setFeedback(messageID: message.id, feedback: .thumbsDown)
+                            }
+                        }
+                    }
                 }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
         }
         .padding(.horizontal, 4)
     }
 
+    /// Faithful recreation of the official Claude Thinking toggle button:
+    /// 20x20 8-frame sprite filmstrip (`1.2s steps(8)`) + 2.25s shimmering serif "Thinking" text + hover chevron.
     private func thinkingAccordion(_ message: ChatMessage) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let isHovering = hoveredThinkingMessageID == message.id
+
+        return VStack(alignment: .leading, spacing: 8) {
             Button {
                 toggleThinking(messageID: message.id)
             } label: {
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     if message.isThinkingActive {
-                        Image(systemName: "clock")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(palette.primary)
-                        Text("Thinking...")
-                            .font(ClaudeFonts.sans(12.5, weight: .medium))
-                            .foregroundStyle(palette.muted)
+                        ClaudeStarburstView(
+                            size: 20,
+                            color: palette.primary,
+                            isAnimating: true,
+                            animationKind: .eightFrame
+                        )
+                        ClaudeShimmerText(text: "Thinking", fontSize: 14)
+
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Color(hex: "#7B7974"))
+                            .opacity(isHovering ? 1.0 : 0.0)
+                            .animation(.easeInOut(duration: 0.2), value: isHovering)
                     } else {
                         Image(systemName: "lightbulb")
                             .font(.system(size: 11.5))
                             .foregroundStyle(palette.muted)
                         let secs = String(format: "%.1fs", message.thinkingDurationSeconds ?? 3.2)
                         Text("Thought for \(secs)")
-                            .font(ClaudeFonts.sans(12.5, weight: .medium))
+                            .font(ClaudeFonts.serif(13.5, weight: .medium))
                             .foregroundStyle(palette.muted)
-                    }
 
-                    Image(systemName: message.isThinkingExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(palette.mutedSoft)
+                        Image(systemName: message.isThinkingExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(palette.mutedSoft)
+                    }
                 }
-                .padding(.vertical, 3)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isHovering ? palette.cardSoft.opacity(0.9) : Color.clear)
+                )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hovering in
+                hoveredThinkingMessageID = hovering ? message.id : (hoveredThinkingMessageID == message.id ? nil : hoveredThinkingMessageID)
+            }
 
             if message.isThinkingExpanded && !message.thinkingText.isEmpty {
                 HStack(alignment: .top, spacing: 10) {
@@ -340,7 +492,7 @@ struct ConversationStageView: View {
                         .foregroundStyle(palette.muted)
                         .textSelection(.enabled)
                 }
-                .padding(.leading, 4)
+                .padding(.leading, 12)
                 .padding(.bottom, 4)
             }
         }
@@ -366,9 +518,9 @@ struct ConversationStageView: View {
     private var liveStatusCaption: String {
         switch model.liveActivityPhase {
         case .idle:
-            return "Working..."
+            return "Thinking"
         case .thinking:
-            return "Reasoning through codebase..."
+            return "Thinking"
         case .reading(let filePath, let range):
             return "Reading \((filePath as NSString).lastPathComponent) (L\(range.lowerBound)–\(range.upperBound))"
         case .searching(let q):
@@ -416,5 +568,19 @@ struct ConversationStageView: View {
                   let file = model.projectSnapshot?.file(matchingRelativePath: path) {
             model.openCodeFile(file, highlightRange: tool.lineRange)
         }
+    }
+}
+
+private struct ViewportHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private struct BottomMarkerMaxYKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

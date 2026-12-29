@@ -154,15 +154,15 @@ final class ClaudeDesktopTests: XCTestCase {
         XCTAssertGreaterThan(bounds.width, 60)
         XCTAssertGreaterThan(bounds.height, 60)
 
-        // Verify morphing thinking animation produces distinct valid organic shapes across stages
-        let center = CGPoint(x: 50, y: 50)
-        let p0 = ClaudeMorphingThinkingView.morphingPath(at: 0.0, center: center, diameter: 80)
-        let p1 = ClaudeMorphingThinkingView.morphingPath(at: 1.05, center: center, diameter: 80)
-        let p2 = ClaudeMorphingThinkingView.morphingPath(at: 2.10, center: center, diameter: 80)
-        XCTAssertFalse(p0.isEmpty)
-        XCTAssertFalse(p1.isEmpty)
-        XCTAssertFalse(p2.isEmpty)
-        XCTAssertNotEqual(p0.boundingRect, p1.boundingRect)
+        // Verify official 8-frame (0..800) and 15-frame (0..1500) sprite sheets parse cleanly across full height
+        let sprite8 = ClaudeSpriteAtlas.path(for: .eightFrame)
+        let sprite15 = ClaudeSpriteAtlas.path(for: .fifteenFrame)
+        XCTAssertFalse(sprite8.isEmpty)
+        XCTAssertFalse(sprite15.isEmpty)
+        XCTAssertGreaterThan(sprite8.boundingBox.height, 750)
+        XCTAssertLessThan(sprite8.boundingBox.width, 105)
+        XCTAssertGreaterThan(sprite15.boundingBox.height, 1450)
+        XCTAssertLessThan(sprite15.boundingBox.width, 105)
     }
 
     @MainActor

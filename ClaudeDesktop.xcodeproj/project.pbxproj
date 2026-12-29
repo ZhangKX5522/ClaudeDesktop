@@ -36,6 +36,7 @@
 		AB950A7B5D25954FC6DDC216 /* EditorialMarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18F3594CD45A5BEF127BF830 /* EditorialMarkdownView.swift */; };
 		ABDDE51C6942C212F9C3008D /* CodeFileClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A891527ADBC391F55A0C7DE6 /* CodeFileClassifier.swift */; };
 		B73DA94869200BF01D3E4F70 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9BF182E7AD5976A59C3F243 /* AppModel.swift */; };
+		B942E91F1A6E0FCA85338501 /* SVGPathParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A78865325CE45299F73148A9 /* SVGPathParser.swift */; };
 		C866E04532622876D22298CE /* ProjectFilesExplorerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE7A7BF18A70D30094F4D0A6 /* ProjectFilesExplorerView.swift */; };
 		CF2C58B219FAF37352AB6D45 /* GitModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D09FF005F12A43F57F5D5EE /* GitModels.swift */; };
 		D6C91B842B39716EEADC4613 /* ToolCallCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10C000C149B6FE609D55D26E /* ToolCallCardView.swift */; };
@@ -81,6 +82,7 @@
 		96858930B866E70EA855191E /* UserAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserAvatarView.swift; sourceTree = "<group>"; };
 		9DD0BE1FA2A1CD354F8C0767 /* WindowConfigurator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowConfigurator.swift; sourceTree = "<group>"; };
 		A41C2DC6D2200376512F39EF /* CodeInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeInspectorView.swift; sourceTree = "<group>"; };
+		A78865325CE45299F73148A9 /* SVGPathParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGPathParser.swift; sourceTree = "<group>"; };
 		A891527ADBC391F55A0C7DE6 /* CodeFileClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeFileClassifier.swift; sourceTree = "<group>"; };
 		AE7A7BF18A70D30094F4D0A6 /* ProjectFilesExplorerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFilesExplorerView.swift; sourceTree = "<group>"; };
 		C09ABD17C1E7E7A557A49FFD /* ClaudeDesktop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ClaudeDesktop.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -252,6 +254,7 @@
 				2E1177F3F8919FCC6CDE7EC2 /* ClaudeFonts.swift */,
 				094785405F49B5DDDAF796AD /* ClaudeStarburstView.swift */,
 				5847F704A16646A13330268F /* ClaudeTheme.swift */,
+				A78865325CE45299F73148A9 /* SVGPathParser.swift */,
 				96858930B866E70EA855191E /* UserAvatarView.swift */,
 			);
 			path = Theme;
@@ -441,6 +444,7 @@
 				0CECD2A3068AF4606F984C5D /* ProjectModels.swift in Sources */,
 				7AC056A9D46790F4614FD765 /* ReadOnlyGitService.swift in Sources */,
 				7DD1CF5015EEE309B0F95157 /* RightInspectorContainerView.swift in Sources */,
+				B942E91F1A6E0FCA85338501 /* SVGPathParser.swift in Sources */,
 				13A3776A1352D967E62F9545 /* SideChatDrawerView.swift in Sources */,
 				D98312D41048B5904B5BAAEC /* SleepPreventionManager.swift in Sources */,
 				77E8B63857371720F6EAFCD4 /* SyntaxHighlighter.swift in Sources */,
